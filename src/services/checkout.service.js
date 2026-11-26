@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
@@ -9,6 +10,23 @@ import { createMockPayment } from '../clients/payment.client.js';
 const fail = (message, statusCode, code) => Object.assign(new Error(message), { statusCode, code });
 const money = (value) => new Prisma.Decimal(value).toDecimalPlaces(2);
 const decimalString = (value) => new Prisma.Decimal(value).toFixed(2);
+
+// Same key + same request = replay. Same key + different request = IDEMPOTENCY_CONFLICT.
+const hashRequest = ({ addressId, mockPaymentOutcome }) =>
+  createHash('sha256').update(JSON.stringify([addressId, mockPaymentOutcome])).digest('hex');
+
+const findByKey = (userId, idempotencyKey) =>
+  prisma.order.findUnique({
+    where: { userId_idempotencyKey: { userId, idempotencyKey } },
+    include: orderInclude()
+  });
+
+function replay(order, requestHash) {
+  if (order.requestHash && order.requestHash !== requestHash) {
+    throw fail('Idempotency-Key was already used with a different request.', 409, 'IDEMPOTENCY_CONFLICT');
+  }
+  return { order, payment: paymentFromOrder(order), replayed: true };
+}
 
 function normalizeCart(cart) {
   const rawItems = cart?.items;
@@ -23,17 +41,18 @@ function normalizeCart(cart) {
   });
 }
 
+// Field names follow the User service's Address model: street, city, optional state/postalCode.
 function addressSnapshot(address) {
   const source = address?.address || address;
   const snapshot = {
     recipientName: source?.recipientName,
     phone: source?.phone,
-    addressLine: source?.addressLine,
+    street: source?.street,
     city: source?.city,
-    postalCode: source?.postalCode ?? '',
-    country: source?.country
+    state: source?.state ?? null,
+    postalCode: source?.postalCode ?? null
   };
-  if (!snapshot.recipientName || !snapshot.phone || !snapshot.addressLine || !snapshot.city || !snapshot.country) {
+  if (!snapshot.recipientName || !snapshot.phone || !snapshot.street || !snapshot.city) {
     throw fail('User service returned an incomplete shipping address.', 503, 'INVALID_DEPENDENCY_RESPONSE');
   }
   return snapshot;
@@ -64,11 +83,10 @@ function normalizeValidatedItems(validation, requestedItems) {
 function orderInclude() { return { items: true }; }
 
 export async function checkout({ userId, token, addressId, mockPaymentOutcome, idempotencyKey }) {
-  const existing = await prisma.order.findUnique({ where: { idempotencyKey }, include: orderInclude() });
-  if (existing) {
-    if (existing.userId !== userId) throw fail('Idempotency key is already used by another customer.', 409, 'IDEMPOTENCY_CONFLICT');
-    return { order: existing, payment: paymentFromOrder(existing), replayed: true };
-  }
+  const requestHash = hashRequest({ addressId, mockPaymentOutcome });
+
+  const existing = await findByKey(userId, idempotencyKey);
+  if (existing) return replay(existing, requestHash);
 
   const cart = await getCustomerCart(token);
   const requestedItems = normalizeCart(cart);
@@ -91,28 +109,31 @@ export async function checkout({ userId, token, addressId, mockPaymentOutcome, i
         total: subtotal,
         currency,
         idempotencyKey,
+        requestHash,
         addressId,
         shippingRecipientName: shipping.recipientName,
         shippingPhone: shipping.phone,
-        shippingAddressLine: shipping.addressLine,
+        shippingStreet: shipping.street,
         shippingCity: shipping.city,
+        shippingState: shipping.state,
         shippingPostalCode: shipping.postalCode,
-        shippingCountry: shipping.country,
-        items: { create: items.map((item) => ({
-          productId: item.productId,
-          productName: item.productName,
-          unitPrice: item.unitPrice,
-          quantity: item.quantity,
-          lineTotal: item.lineTotal
-        })) }
+        items: {
+          create: items.map((item) => ({
+            productId: item.productId,
+            productName: item.productName,
+            unitPrice: item.unitPrice,
+            quantity: item.quantity,
+            lineTotal: item.lineTotal
+          }))
+        }
       },
       include: orderInclude()
     });
   } catch (error) {
     if (error.code === 'P2002') {
-      const duplicate = await prisma.order.findUnique({ where: { idempotencyKey }, include: orderInclude() });
-      if (duplicate?.userId === userId) return { order: duplicate, payment: paymentFromOrder(duplicate), replayed: true };
-      throw fail('Idempotency key conflict.', 409, 'IDEMPOTENCY_CONFLICT');
+      // Two identical requests raced; the other one won, so return its result.
+      const duplicate = await findByKey(userId, idempotencyKey);
+      if (duplicate) return replay(duplicate, requestHash);
     }
     throw error;
   }

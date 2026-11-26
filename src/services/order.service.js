@@ -51,10 +51,10 @@ export function serializeOrder(order) {
     shippingAddress: {
       recipientName: order.shippingRecipientName,
       phone: order.shippingPhone,
-      addressLine: order.shippingAddressLine,
+      street: order.shippingStreet,
       city: order.shippingCity,
-      postalCode: order.shippingPostalCode,
-      country: order.shippingCountry
+      state: order.shippingState,
+      postalCode: order.shippingPostalCode
     },
     payment: order.paymentId ? {
       id: order.paymentId,
