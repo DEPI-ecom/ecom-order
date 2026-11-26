@@ -21,28 +21,30 @@ enum PaymentStatus {
 }
 
 model Order {
-  id                    String        @id @default(uuid()) @db.Uuid
-  userId                String        @db.Uuid
-  status                OrderStatus   @default(PENDING_PAYMENT)
-  subtotal              Decimal       @db.Decimal(12, 2)
-  total                 Decimal       @db.Decimal(12, 2)
-  currency              String        @default("USD") @db.VarChar(3)
-  idempotencyKey        String        @unique
-  addressId             String        @db.Uuid
+  id                    String         @id @default(uuid()) @db.Uuid
+  userId                String         @db.Uuid
+  status                OrderStatus    @default(PENDING_PAYMENT)
+  subtotal              Decimal        @db.Decimal(12, 2)
+  total                 Decimal        @db.Decimal(12, 2)
+  currency              String         @default("USD") @db.VarChar(3)
+  idempotencyKey        String
+  requestHash           String?
+  addressId             String         @db.Uuid
   shippingRecipientName String
   shippingPhone         String
-  shippingAddressLine   String
+  shippingStreet        String
   shippingCity          String
-  shippingPostalCode    String
-  shippingCountry       String
-  paymentId             String?       @db.Uuid
+  shippingState         String?
+  shippingPostalCode    String?
+  paymentId             String?        @db.Uuid
   paymentStatus         PaymentStatus?
   mockReference         String?
   paymentFailureReason  String?
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
   items                 OrderItem[]
 
+  @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
   @@index([userId, status])
 }
