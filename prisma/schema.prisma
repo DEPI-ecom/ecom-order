@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PAYMENT_FAILED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  SUCCEEDED
+  FAILED
+  PENDING
+}
+
+model Order {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @db.Uuid
+  status                OrderStatus   @default(PENDING_PAYMENT)
+  subtotal              Decimal       @db.Decimal(12, 2)
+  total                 Decimal       @db.Decimal(12, 2)
+  currency              String        @default("USD") @db.VarChar(3)
+  idempotencyKey        String        @unique
+  addressId             String        @db.Uuid
+  shippingRecipientName String
+  shippingPhone         String
+  shippingAddressLine   String
+  shippingCity          String
+  shippingPostalCode    String
+  shippingCountry       String
+  paymentId             String?       @db.Uuid
+  paymentStatus         PaymentStatus?
+  mockReference         String?
+  paymentFailureReason  String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  items                 OrderItem[]
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+}
+
+model OrderItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  orderId           String   @db.Uuid
+  productId         String   @db.Uuid
+  productName       String
+  unitPrice         Decimal  @db.Decimal(12, 2)
+  quantity          Int
+  lineTotal         Decimal  @db.Decimal(12, 2)
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
