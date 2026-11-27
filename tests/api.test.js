@@ -86,7 +86,7 @@ describe('POST /orders/checkout', () => {
   });
 
   it('400 VALIDATION_ERROR for a bad body, with field details', async () => {
-    const res = await post({ addressId: 'not-a-uuid', mockPaymentOutcome: 'MAYBE' });
+    const res = await post({ addressId: 'bad.id', mockPaymentOutcome: 'MAYBE' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details.map((d) => d.field).sort()).toEqual(['addressId', 'mockPaymentOutcome']);

@@ -65,11 +65,16 @@ describe('user client', () => {
     expect(http.get).toHaveBeenCalledWith('/internal/users/u1/addresses/a1');
   });
 
-  it('404 -> ADDRESS_NOT_FOUND, other -> DEPENDENCY_UNAVAILABLE', async () => {
-    http.get.mockRejectedValueOnce(axiosError(404));
+  it('404 with ADDRESS_NOT_FOUND code -> 404 ADDRESS_NOT_FOUND', async () => {
+    http.get.mockRejectedValueOnce(axiosError(404, { error: { code: 'ADDRESS_NOT_FOUND' } }));
     await expect(getShippingAddress('u', 'a', 't')).rejects.toMatchObject({ statusCode: 404, code: 'ADDRESS_NOT_FOUND' });
+  });
+
+  it('other 404s and other errors -> 503 DEPENDENCY_UNAVAILABLE', async () => {
+    http.get.mockRejectedValueOnce(axiosError(404)); // no error code, for example a wrong route
+    await expect(getShippingAddress('u', 'a', 't')).rejects.toMatchObject({ statusCode: 503, code: 'DEPENDENCY_UNAVAILABLE' });
     http.get.mockRejectedValueOnce(axiosError(500));
-    await expect(getShippingAddress('u', 'a', 't')).rejects.toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE' });
+    await expect(getShippingAddress('u', 'a', 't')).rejects.toMatchObject({ statusCode: 503, code: 'DEPENDENCY_UNAVAILABLE' });
   });
 });
 
