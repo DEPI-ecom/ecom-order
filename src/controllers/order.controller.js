@@ -2,10 +2,13 @@ import { z } from 'zod';
 import { checkout as runCheckout } from '../services/checkout.service.js';
 import { getOrder, getOrderStatus, listOrders, serializeOrder } from '../services/order.service.js';
 
+const externalIdSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Invalid id');
+
 const checkoutSchema = z.object({
-  addressId: z.string().uuid(),
+  addressId: externalIdSchema,
   mockPaymentOutcome: z.enum(['SUCCESS', 'FAILURE'])
 });
+
 const uuidSchema = z.string().uuid();
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
