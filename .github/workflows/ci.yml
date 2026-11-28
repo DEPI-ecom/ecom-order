@@ -13,14 +13,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npx prisma generate
-      - run: npm test
+      - name: Test with coverage
+        run: npx vitest run --coverage.enabled --coverage.reporter=lcov --coverage.reporter=text-summary
       - name: Build image
         run: |
           NAME="${GITHUB_REPOSITORY#*/}"
           docker build -t "${NAME,,}:ci" .
+      - name: Scan image with Trivy (report only)
+        run: |
+          NAME="${GITHUB_REPOSITORY#*/}"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 0 "${NAME,,}:ci"
+      - name: SonarQube Cloud analysis (report only)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: npx --yes sonarqube-scanner -Dsonar.host.url=https://sonarcloud.io
